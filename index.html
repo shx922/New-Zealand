@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2026新西兰亲子游 (路书加强版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f3f4f6;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        #map-container { height: 35vh; width: 100%; position: relative; z-index: 1; }
+        #content-container { flex: 1; overflow-y: auto; background: #fff; position: relative; z-index: 10; box-shadow: 0 -4px 6px -1px rgba(0, 0, 0, 0.1); }
+        .day-nav-btn { touch-action: manipulation; }
+        
+        @media (min-width: 768px) {
+            body { flex-direction: row; }
+            #sidebar-container { width: 400px; height: 100vh; overflow-y: auto; order: 1; border-right: 1px solid #e5e7eb; }
+            #map-container { height: 100vh; flex: 1; order: 2; }
+            #content-container { display: none; }
+            #desktop-overlay { display: block !important; }
+        }
+        #desktop-overlay { display: none; }
+        
+        #toast { visibility: hidden; min-width: 250px; background-color: #333; color: #fff; text-align: center; border-radius: 8px; padding: 12px; position: fixed; z-index: 2000; left: 50%; bottom: 30px; transform: translateX(-50%); font-size: 14px; opacity: 0; transition: opacity 0.3s, bottom 0.3s; }
+        #toast.show { visibility: visible; opacity: 1; bottom: 50px; }
+        
+        .time-badge { background-color: #e0f2fe; color: #0369a1; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 0.75rem; margin-right: 6px; }
+        
+        /* Stop Item Styling */
+        .stop-item { display: flex; align-items: center; justify-content: space-between; padding: 8px; background: #f9fafb; border-radius: 6px; border: 1px solid #e5e7eb; margin-bottom: 6px; }
+        .stop-info { flex: 1; min-width: 0; margin-right: 8px; }
+        .stop-name { font-weight: 600; font-size: 0.9rem; color: #374151; }
+        .stop-address { font-size: 0.75rem; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .copy-btn { padding: 6px 10px; background: #e5e7eb; color: #4b5563; border-radius: 4px; font-size: 0.8rem; flex-shrink: 0; transition: background 0.2s; }
+        .copy-btn:active { background: #d1d5db; }
+        .copy-btn i { pointer-events: none; }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <!-- Desktop Sidebar -->
+    <div id="sidebar-container" class="hidden md:flex flex-col bg-white">
+        <div class="p-4 bg-emerald-800 text-white sticky top-0 z-20">
+            <h1 class="text-xl font-bold"><i class="fa-solid fa-child-reaching mr-2"></i>新西兰亲子自驾</h1>
+            <p class="text-xs text-emerald-100 mt-1">PDF 定制行程 | 含详细导航地址</p>
+        </div>
+        <div id="desktop-list" class="flex-1"></div>
+    </div>
+
+    <!-- Map Area -->
+    <div id="map-container">
+        <div id="map" class="h-full w-full"></div>
+        <!-- Desktop Floating Card -->
+        <div id="desktop-overlay" class="absolute bottom-8 left-8 w-96 bg-white/95 backdrop-blur rounded-xl shadow-2xl p-5 z-[500] max-h-[80vh] overflow-y-auto">
+            <div id="desktop-card-content"></div>
+        </div>
+    </div>
+
+    <!-- Mobile Content Panel -->
+    <div id="content-container" class="md:hidden flex flex-col">
+        <!-- Nav -->
+        <div class="flex items-center justify-between px-4 py-3 bg-white border-b sticky top-0 z-20 shadow-sm">
+            <button onclick="changeDay(-1)" class="day-nav-btn p-2 text-emerald-600 active:bg-emerald-50 rounded-full"><i class="fa-solid fa-chevron-left text-lg"></i></button>
+            <div class="text-center">
+                <div class="text-xs text-gray-500 font-semibold uppercase tracking-wider" id="mobile-date">日期</div>
+                <div class="text-lg font-bold text-gray-800" id="mobile-day-num">Day X</div>
+            </div>
+            <button onclick="changeDay(1)" class="day-nav-btn p-2 text-emerald-600 active:bg-emerald-50 rounded-full"><i class="fa-solid fa-chevron-right text-lg"></i></button>
+        </div>
+
+        <!-- Details -->
+        <div class="p-4 space-y-4 pb-20">
+            <div class="flex justify-between items-start">
+                <h2 class="text-xl font-bold text-gray-900 leading-tight" id="mobile-title">Title</h2>
+                <a href="#" target="_blank" id="mobile-gmap-link" class="flex flex-col items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white w-9 h-9 rounded-full shadow-md transition flex-shrink-0 ml-3"><i class="fa-solid fa-location-arrow text-sm"></i></a>
+            </div>
+            
+            <!-- Drive Info -->
+            <div class="bg-blue-50 p-3 rounded-lg border border-blue-100">
+                <div class="text-xs text-blue-600 font-bold mb-1"><i class="fa-solid fa-car mr-1"></i>驾车耗时预估</div>
+                <div class="text-sm text-gray-700 leading-relaxed" id="mobile-drive-info"></div>
+            </div>
+
+            <!-- Navigation List -->
+            <div>
+                <h3 class="font-bold text-gray-800 mb-2 flex items-center text-sm"><i class="fa-solid fa-location-dot text-red-500 mr-2"></i>导航地址 (点击复制)</h3>
+                <div id="mobile-stops-list" class="space-y-2">
+                    <!-- Stops injected here -->
+                </div>
+            </div>
+
+            <!-- Stats Grid -->
+            <div class="grid grid-cols-2 gap-3">
+                <div class="bg-emerald-50 p-3 rounded-lg">
+                    <div class="text-xs text-emerald-600 mb-1"><i class="fa-solid fa-clock mr-1"></i>重要时间</div>
+                    <div class="text-sm font-bold text-gray-800" id="mobile-time"></div>
+                </div>
+                <div class="bg-purple-50 p-3 rounded-lg">
+                    <div class="text-xs text-purple-600 mb-1"><i class="fa-solid fa-bed mr-1"></i>住宿</div>
+                    <div class="text-sm font-bold text-gray-800" id="mobile-hotel"></div>
+                </div>
+            </div>
+
+            <!-- Highlights -->
+            <div>
+                <h3 class="font-bold text-gray-800 mb-2 flex items-center text-sm"><i class="fa-solid fa-list-check text-yellow-600 mr-2"></i>今日行程重点</h3>
+                <div class="text-gray-600 text-sm leading-relaxed space-y-2" id="mobile-highlights"></div>
+            </div>
+
+            <!-- Food -->
+            <div>
+                <h3 class="font-bold text-gray-800 mb-2 flex items-center text-sm"><i class="fa-solid fa-utensils text-orange-500 mr-2"></i>推荐美食</h3>
+                <p class="text-gray-600 text-sm" id="mobile-food"></p>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast"><i class="fa-solid fa-check-circle mr-2"></i>地址已复制！</div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        // --- 坐标库 ---
+        const locs = {
+            shanghai: [31.2304, 121.4737],
+            auckland: [-36.8485, 174.7633],
+            rotorua: [-38.1368, 176.2497],
+            waiotapu: [-38.3508, 176.3695],
+            taupo: [-38.6857, 176.0702],
+            hobbiton: [-37.8577, 175.6799],
+            agrodome: [-38.1065, 176.2163],
+            waitomo: [-38.2601, 175.1035],
+            wellington: [-41.2866, 174.7756],
+            picton: [-41.2930, 174.0079],
+            kaikoura: [-42.4008, 173.6815],
+            christchurch: [-43.5321, 172.6362],
+            tekapo: [-44.0047, 170.4771],
+            mt_cook: [-43.7333, 170.1097],
+            pukaki: [-44.1627, 170.1340],
+            wanaka: [-44.7000, 169.1500],
+            queenstown: [-45.0312, 168.6626],
+            cromwell: [-45.0478, 169.1925],
+            milford: [-44.6716, 167.9256],
+            dunedin: [-45.8788, 170.5028],
+            oamaru: [-45.0975, 170.9708]
+        };
+
+        // --- PDF 定制行程 (含多地址 & 驾车时间) ---
+        const itinerary = [
+            {
+                day: 1, date: "2月6日", title: "抵达罗托鲁瓦",
+                driveInfo: "奥克兰机场 → 罗托鲁瓦：约 230km / 3小时",
+                stops: [
+                    { name: "奥克兰机场 (取车)", address: "Auckland Airport Car Rental Centre" },
+                    { name: "罗托鲁瓦美食街 (晚餐)", address: "Eat Streat, Tutanekai Street, Rotorua" },
+                    { name: "罗托鲁瓦 i-SITE", address: "1167 Fenton Street, Rotorua" }
+                ],
+                route: [locs.auckland, locs.rotorua],
+                time: "抵达日",
+                highlights: "<ul><li>抵达新西兰，直接前往罗托鲁瓦(Rotorua)。</li><li>晚餐前往市区的 <b>Eat Streat</b> 美食街。</li></ul>",
+                food: "Eat Streat 美食街", hotel: "罗托鲁瓦市区",
+                zoom: 8, gmap: "https://www.google.com/maps/dir/Auckland+Airport/Rotorua"
+            },
+            {
+                day: 2, date: "2月7日", title: "地热奇观 & 陶波湖",
+                driveInfo: "罗托鲁瓦 → 怀奥塔普：30分钟 <br> 怀奥塔普 → 陶波：45分钟 <br> 陶波 → 罗托鲁瓦：1小时",
+                stops: [
+                    { name: "Fat Dog Cafe (早餐)", address: "1161 Arawa Street, Rotorua" },
+                    { name: "怀奥塔普地热公园", address: "201 Waiotapu Loop Road, Rotorua" },
+                    { name: "胡卡瀑布", address: "Huka Falls Road, Taupo" },
+                    { name: "陶波麦当劳 (飞机)", address: "48 Roberts Street, Taupo" }
+                ],
+                route: [locs.rotorua, locs.waiotapu, locs.taupo, locs.rotorua],
+                time: "08:00 早餐 / 10:15 喷泉",
+                highlights: "<ul><li><span class='time-badge'>08:00</span><b>Fat Dog</b> 早餐。</li><li><span class='time-badge'>09:45</span>抵达怀奧塔普，<b>必须先换票</b>。</li><li><span class='time-badge'>10:15</span>观看 Lady Knox 喷泉。</li><li>下午陶波湖(Taupo)与胡卡瀑布。</li></ul>",
+                food: "Fat Dog (早餐), 飞机麦当劳 (午餐)", hotel: "罗托鲁瓦",
+                zoom: 9, gmap: "https://www.google.com/maps/dir/Rotorua/Wai-O-Tapu/Taupo"
+            },
+            {
+                day: 3, date: "2月8日", title: "霍比特与农场",
+                driveInfo: "罗托鲁瓦 → 霍比特：1小时 <br> 霍比特 → 爱歌顿：1小时",
+                stops: [
+                    { name: "霍比特人村", address: "501 Buckland Road, Matamata" },
+                    { name: "爱歌顿农场", address: "141 Western Road, Ngongotaha" },
+                    { name: "波利尼西亚温泉", address: "1000 Hinemoa Street, Rotorua" }
+                ],
+                route: [locs.rotorua, locs.hobbiton, locs.agrodome, locs.rotorua],
+                time: "08:50 霍比特 / 14:30 农场",
+                highlights: "<ul><li><span class='time-badge'>08:50</span>霍比特人村探险。</li><li><span class='time-badge'>14:30</span>爱歌顿农场(Agrodome)表演。</li><li>晚上：波利尼西亚温泉泡汤。</li></ul>",
+                food: "Atticus Finch (推荐晚餐)", hotel: "罗托鲁瓦",
+                zoom: 9, gmap: "https://www.google.com/maps/dir/Rotorua/Hobbiton+Movie+Set/Agrodome"
+            },
+            {
+                day: 4, date: "2月9日", title: "萤火虫洞 & 南下",
+                driveInfo: "罗托鲁瓦 → 怀托摩：2小时 <br> 怀托摩 → 惠灵顿：5.5小时 (长途)",
+                stops: [
+                    { name: "怀托摩萤火虫洞", address: "39 Waitomo Village Road, Waitomo Caves" },
+                    { name: "惠灵顿市区", address: "Cuba Street, Te Aro, Wellington" }
+                ],
+                route: [locs.rotorua, locs.waitomo, locs.wellington],
+                time: "09:50 进洞 / 12:30 出发",
+                highlights: "<ul><li><span class='time-badge'>09:50</span>怀托摩萤火虫洞。</li><li><span class='time-badge'>12:30</span><b>长途驾驶</b>：前往首都惠灵顿。中间可在 Bulls 小镇休息。</li></ul>",
+                food: "沿途简餐", hotel: "惠灵顿市区",
+                zoom: 7, gmap: "https://www.google.com/maps/dir/Rotorua/Waitomo+Glowworm+Caves/Wellington"
+            },
+            {
+                day: 5, date: "2月10日", title: "跨海轮渡至南岛",
+                driveInfo: "轮渡耗时：3.5小时 <br> 皮克顿 → 凯库拉：2小时",
+                stops: [
+                    { name: "惠灵顿轮渡码头", address: "Interislander Ferry Terminal, Aotea Quay, Wellington" },
+                    { name: "皮克顿轮渡码头 (取车)", address: "Interislander Picton Terminal" },
+                    { name: "凯库拉住宿", address: "Kaikoura (Town Centre)" }
+                ],
+                route: [locs.wellington, locs.picton, locs.kaikoura],
+                time: "13:00 轮渡 / 16:30 取车",
+                highlights: "<ul><li>上午：惠灵顿 Cuba St 喝咖啡。</li><li><span class='time-badge'>13:00</span>搭乘 Interislander 轮渡穿越库克海峡。</li><li><span class='time-badge'>16:30</span>皮克顿(Picton)取车，直奔凯库拉。</li></ul>",
+                food: "Logan Brown (惠灵顿)", hotel: "凯库拉",
+                zoom: 8, gmap: "https://www.google.com/maps/dir/Wellington/Picton/Kaikoura"
+            },
+            {
+                day: 6, date: "2月11日", title: "凯库拉海洋生态",
+                driveInfo: "本地短途驾驶",
+                stops: [
+                    { name: "观鲸报到处", address: "Whale Way Station, Whaleway Road, Kaikoura" },
+                    { name: "基恩角海豹", address: "Point Kean Car Park, Kaikoura" },
+                    { name: "Nin's Bin 龙虾", address: "State Highway 1, Kaikoura (海边餐车)" }
+                ],
+                route: [locs.kaikoura],
+                time: "09:30 观鲸",
+                highlights: "<ul><li><span class='time-badge'>09:30</span>参加观鲸团(Whale Watch)。</li><li><span class='time-badge'>11:30</span>基恩角(Point Kean)看野生海豹。</li><li>午餐推荐路边龙虾餐车。</li></ul>",
+                food: "Nin's Bin (龙虾餐车)", hotel: "凯库拉",
+                zoom: 12, gmap: "https://www.google.com/maps/search/?api=1&query=Whale+Watch+Kaikoura"
+            },
+            {
+                day: 7, date: "2月12日", title: "移动至基督城",
+                driveInfo: "凯库拉 → 基督城：2.5小时",
+                stops: [
+                    { name: "国际南极中心", address: "38 Orchard Road, Christchurch Airport" },
+                    { name: "基督城植物园", address: "Rolleston Avenue, Christchurch Central" },
+                    { name: "Riverside Market", address: "96 Oxford Terrace, Christchurch" }
+                ],
+                route: [locs.kaikoura, locs.christchurch],
+                time: "上午出发",
+                highlights: "<ul><li>沿海岸线南下。</li><li>国际南极中心(适合亲子)。</li><li>雅芳河泛舟，植物园漫步。</li></ul>",
+                food: "Riverside Market", hotel: "Sudima Hotel",
+                zoom: 9, gmap: "https://www.google.com/maps/dir/Kaikoura/Christchurch"
+            },
+            {
+                day: 8, date: "2月13日", title: "星空小镇特卡波",
+                driveInfo: "基督城 → 特卡波：3小时",
+                stops: [
+                    { name: "Fairlie Bakehouse (派)", address: "74 Main Street, Fairlie" },
+                    { name: "好牧羊人教堂", address: "Pioneer Drive, Lake Tekapo" },
+                    { name: "观星报到处", address: "Dark Sky Project, 1 Motuariki Lane, Lake Tekapo" }
+                ],
+                route: [locs.christchurch, locs.tekapo],
+                time: "晚间观星",
+                highlights: "<ul><li>途经 Fairlie 吃著名的派。</li><li>打卡好牧羊人教堂。</li><li>约翰山天文台(Mt John)俯瞰全景。</li><li>晚间：参加观星团(Dark Sky Project)。</li></ul>",
+                food: "Fairlie Bakehouse (派)", hotel: "特卡波湖",
+                zoom: 9, gmap: "https://www.google.com/maps/dir/Christchurch/Lake+Tekapo"
+            },
+            {
+                day: 9, date: "2月14日", title: "库克山与牛奶湖",
+                driveInfo: "特卡波 → 库克山：1小时15分 (单程)",
+                stops: [
+                    { name: "普卡基湖观景点", address: "Lake Pukaki Information Centre" },
+                    { name: "胡克谷步道停车场", address: "White Horse Hill Campground, Mt Cook" },
+                    { name: "高山三文鱼店", address: "Mt Cook Alpine Salmon Shop, Pukaki" }
+                ],
+                route: [locs.tekapo, locs.pukaki, locs.mt_cook, locs.tekapo],
+                time: "轻徒步日",
+                highlights: "<ul><li>普卡基湖(Lake Pukaki)拍蓝色湖水。</li><li>胡克谷步道(Hooker Valley Track)徒步(吊桥/冰川)。</li><li>回程买高山三文鱼。</li></ul>",
+                food: "Mt Cook Alpine Salmon", hotel: "特卡波湖",
+                zoom: 9, gmap: "https://www.google.com/maps/dir/Lake+Tekapo/Aoraki+Mount+Cook+Village"
+            },
+            {
+                day: 10, date: "2月15日", title: "瓦纳卡探险",
+                driveInfo: "特卡波 → 瓦纳卡：2.5小时",
+                stops: [
+                    { name: "孤独的树", address: "That Wanaka Tree, Roys Bay" },
+                    { name: "迷宫世界", address: "188 Wanaka-Luggate Highway, Wanaka" },
+                    { name: "薰衣草农场", address: "36 Morris Road, Wanaka" }
+                ],
+                route: [locs.tekapo, locs.wanaka],
+                time: "全天瓦纳卡",
+                highlights: "<ul><li>经过 Lindis Pass 山口。</li><li>打卡“孤独的树”。</li><li>迷宫世界(Puzzling World)挑战。</li></ul>",
+                food: "湖畔餐厅", hotel: "Edgewater Hotel",
+                zoom: 9, gmap: "https://www.google.com/maps/dir/Lake+Tekapo/Wanaka"
+            },
+            {
+                day: 11, date: "2月16日", title: "水果之乡与皇后镇",
+                driveInfo: "瓦纳卡 → 皇后镇：约 1.5小时 (经Cromwell)",
+                stops: [
+                    { name: "Jones Family Fruit Stall", address: "489 State Highway 6, Cromwell" },
+                    { name: "皇后镇中心", address: "Queenstown Mall" },
+                    { name: "Fergburger 汉堡", address: "42 Shotover Street, Queenstown" }
+                ],
+                route: [locs.wanaka, locs.cromwell, locs.queenstown],
+                time: "前往皇后镇",
+                highlights: "<ul><li>克倫威爾(Cromwell)水果採摘(买樱桃/水果冰淇淋)。</li><li>经过 Kawarau Bridge (蹦极发源地)。</li><li>抵达皇后镇，湖边漫步。</li></ul>",
+                food: "Fergburger (网红汉堡)", hotel: "Novotel Queenstown",
+                zoom: 9, gmap: "https://www.google.com/maps/dir/Wanaka/Cromwell/Queenstown"
+            },
+            {
+                day: 12, date: "2月17日", title: "米尔福德峡湾游船",
+                driveInfo: "皇后镇 ↔ 峡湾：往返 8小时 (单程约4小时)",
+                stops: [
+                    { name: "Te Anau (休息站)", address: "Te Anau Town Centre" },
+                    { name: "峡湾游船码头", address: "Milford Sound Visitor Terminal" }
+                ],
+                route: [locs.queenstown, locs.milford, locs.queenstown],
+                time: "全天长途",
+                highlights: "<ul><li>早起出发！(建议07:00前)。</li><li>Te Anau 稍作休整。</li><li>米尔福德峡湾游船。</li><li>原路返回皇后镇。</li></ul>",
+                food: "游船自助 / 自备干粮", hotel: "Novotel Queenstown",
+                zoom: 8, gmap: "https://www.google.com/maps/dir/Queenstown/Milford+Sound/Queenstown"
+            },
+            {
+                day: 13, date: "2月18日", title: "皇后镇休闲",
+                driveInfo: "皇后镇本地",
+                stops: [
+                    { name: "Skyline 缆车", address: "53 Brecon Street, Queenstown" },
+                    { name: "TSS 蒸汽船码头", address: "Steamer Wharf, Queenstown" },
+                    { name: "Flame Bar & Grill", address: "61 Beach Street, Queenstown" }
+                ],
+                route: [locs.queenstown],
+                time: "休闲日",
+                highlights: "<ul><li>上午：天空缆车(Skyline) + 滑板车(Luge)。</li><li>下午：TSS蒸汽船游湖 + 沃尔特峰农场。</li></ul>",
+                food: "Skyline 自助 / Flame", hotel: "Novotel Queenstown",
+                zoom: 12, gmap: "https://www.google.com/maps/search/?api=1&query=Skyline+Queenstown"
+            },
+            {
+                day: 14, date: "2月19日", title: "前往但尼丁",
+                driveInfo: "皇后镇 → 但尼丁：3.5小时",
+                stops: [
+                    { name: "但尼丁火车站", address: "Anzac Avenue, Dunedin Central" },
+                    { name: "第一教堂", address: "415 Moray Place, Dunedin" },
+                    { name: "Speight's Ale House", address: "200 Rattray Street, Dunedin" }
+                ],
+                route: [locs.queenstown, locs.dunedin],
+                time: "城市移动",
+                highlights: "<ul><li>前往苏格兰风情城市但尼丁。</li><li>打卡古老火车站与八角广场。</li></ul>",
+                food: "Speight's Ale House", hotel: "但尼丁",
+                zoom: 8, gmap: "https://www.google.com/maps/dir/Queenstown/Dunedin"
+            },
+            {
+                day: 15, date: "2月20日", title: "但尼丁至奥玛鲁",
+                driveInfo: "但尼丁 → 奥玛鲁：1.5小时",
+                stops: [
+                    { name: "鲍德温大街 (最陡)", address: "Baldwin Street, North East Valley, Dunedin" },
+                    { name: "摩拉基大圆石", address: "Moeraki Boulders Cafe, Moeraki" },
+                    { name: "奥玛鲁企鹅中心", address: "Waterfront Road, Oamaru" }
+                ],
+                route: [locs.dunedin, locs.oamaru],
+                time: "晚间看企鹅",
+                highlights: "<ul><li>但尼丁：挑战鲍德温街(最陡街道)。</li><li>途中必停：摩拉基大圆石(Moeraki Boulders)。</li><li><span class='time-badge'>傍晚</span>观看小蓝企鹅归巢。</li></ul>",
+                food: "Fleurs Place (摩拉基)", hotel: "奥玛鲁",
+                zoom: 9, gmap: "https://www.google.com/maps/dir/Dunedin/Moeraki+Boulders/Oamaru"
+            },
+            {
+                day: 16, date: "2月21日", title: "奥玛鲁深度",
+                driveInfo: "奥玛鲁本地",
+                stops: [
+                    { name: "维多利亚历史街区", address: "Harbour Street, Oamaru" },
+                    { name: "蒸汽朋克总部", address: "1 Itchen Street, Oamaru" },
+                    { name: "Scott's Brewing Co", address: "1 Wansbeck Street, Oamaru" }
+                ],
+                route: [locs.oamaru],
+                time: "慢节奏",
+                highlights: "<ul><li>探索奥玛鲁维多利亚历史街区(复古风)。</li><li>参观蒸汽朋克总部(Steampunk HQ)。</li><li>海边啤酒厂午餐。</li></ul>",
+                food: "Scott's Brewing Co", hotel: "奥玛鲁",
+                zoom: 13, gmap: "https://www.google.com/maps/search/?api=1&query=Oamaru+Victorian+Precinct"
+            },
+            {
+                day: 17, date: "2月22日", title: "返回基督城",
+                driveInfo: "奥玛鲁 → 基督城：3.5小时",
+                stops: [
+                    { name: "基督城机场还车点", address: "Christchurch Airport Car Rental Return" },
+                    { name: "Countdown 超市 (最后采购)", address: "Spitfire Square, Christchurch Airport" }
+                ],
+                route: [locs.oamaru, locs.christchurch],
+                time: "还车",
+                highlights: "<ul><li>沿1号公路北上返回基督城。</li><li>机场附近超市完成最后的采购。</li><li>归还车辆。</li></ul>",
+                food: "市区简餐", hotel: "基督城机场附近",
+                zoom: 8, gmap: "https://www.google.com/maps/dir/Oamaru/Christchurch+Airport"
+            },
+            {
+                day: 18, date: "2月23日", title: "返程",
+                driveInfo: "无",
+                stops: [
+                    { name: "基督城国际航站楼", address: "Christchurch International Airport" }
+                ],
+                route: [locs.christchurch, locs.shanghai],
+                time: "凌晨航班",
+                highlights: "<ul><li>凌晨飞机离开新西兰。</li><li>带着满满回忆返回上海。</li></ul>",
+                food: "机上", hotel: "温馨的家",
+                zoom: 2, gmap: "https://www.google.com/maps/search/?api=1&query=Christchurch+Airport"
+            }
+        ];
+
+        // --- App Logic ---
+        let currentIndex = 0;
+        const map = L.map('map').setView([-41.5, 173], 5);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '© OpenStreetMap, © CARTO',
+            subdomains: 'abcd', maxZoom: 19
+        }).addTo(map);
+        let layerGroup = L.layerGroup().addTo(map);
+
+        function init() { renderDesktopList(); loadDay(0); }
+        function changeDay(offset) { let newIndex = currentIndex + offset; if (newIndex >= 0 && newIndex < itinerary.length) loadDay(newIndex); }
+        
+        // Copy function for specific text
+        function copyText(text) {
+            navigator.clipboard.writeText(text).then(() => showToast(`已复制：${text}`))
+            .catch(() => {
+                const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("Copy"); ta.remove();
+                showToast(`已复制：${text}`);
+            });
+        }
+        function showToast(msg) { const t = document.getElementById("toast"); t.innerText = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 3000); }
+
+        function loadDay(index) {
+            currentIndex = index;
+            const data = itinerary[index];
+
+            // --- Mobile & Desktop Content Injection ---
+            
+            // Common Text Fields
+            const commonFields = [
+                { id: 'mobile-date', val: data.date },
+                { id: 'mobile-day-num', val: `Day ${data.day}` },
+                { id: 'mobile-title', val: data.title },
+                { id: 'mobile-drive-info', val: data.driveInfo }, // New Drive Info
+                { id: 'mobile-time', val: data.time },
+                { id: 'mobile-hotel', val: data.hotel },
+                { id: 'mobile-highlights', val: data.highlights }, // HTML
+                { id: 'mobile-food', val: data.food },
+                { id: 'mobile-gmap-link', attr: 'href', val: data.gmap }
+            ];
+
+            // Render Stops List (Navigation Addresses)
+            const stopsHtml = data.stops.map(stop => `
+                <div class="stop-item">
+                    <div class="stop-info">
+                        <div class="stop-name">${stop.name}</div>
+                        <div class="stop-address">${stop.address}</div>
+                    </div>
+                    <button onclick="copyText('${stop.address.replace(/'/g, "\\'")}')" class="copy-btn">
+                        <i class="fa-regular fa-copy"></i>
+                    </button>
+                </div>
+            `).join('');
+            
+            // Inject into Mobile
+            commonFields.forEach(f => {
+                const el = document.getElementById(f.id);
+                if(el) {
+                    if(f.attr) el.setAttribute(f.attr, f.val);
+                    else if(f.id.includes('highlights') || f.id.includes('drive-info')) el.innerHTML = f.val;
+                    else el.innerText = f.val;
+                }
+            });
+            document.getElementById('mobile-stops-list').innerHTML = stopsHtml;
+
+            // Update Desktop Sidebar Active State
+            document.querySelectorAll('.desktop-item').forEach((el, i) => {
+                if (i === index) el.classList.add('bg-emerald-50', 'border-l-4', 'border-emerald-600');
+                else el.classList.remove('bg-emerald-50', 'border-l-4', 'border-emerald-600');
+            });
+
+            // Inject Desktop Overlay
+            document.getElementById('desktop-card-content').innerHTML = `
+                 <div class="flex justify-between items-start mb-3">
+                    <div>
+                        <span class="inline-block px-2 py-1 text-xs font-semibold bg-emerald-100 text-emerald-800 rounded mb-1">${data.date}</span>
+                        <h2 class="text-xl font-bold text-gray-900">${data.title}</h2>
+                    </div>
+                    <a href="${data.gmap}" target="_blank" class="bg-emerald-600 hover:bg-emerald-700 text-white p-2 rounded-full transition shadow-sm"><i class="fa-solid fa-location-arrow"></i></a>
+                </div>
+                
+                <div class="bg-blue-50 p-2 rounded border border-blue-100 mb-3">
+                    <div class="text-xs text-blue-600 font-bold mb-1"><i class="fa-solid fa-car mr-1"></i>驾车耗时</div>
+                    <div class="text-sm text-gray-700">${data.driveInfo}</div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="text-xs text-gray-500 font-bold mb-1 uppercase">导航点 (点击复制)</div>
+                    ${stopsHtml}
+                </div>
+
+                <div class="space-y-2 text-sm border-t pt-2">
+                    <div class="flex items-center text-gray-600"><i class="fa-solid fa-clock w-6 text-center text-emerald-500"></i> ${data.time}</div>
+                    <div class="flex items-center text-gray-600"><i class="fa-solid fa-bed w-6 text-center text-purple-500"></i> ${data.hotel}</div>
+                    <div class="mt-2 text-gray-600"><span class="font-bold text-gray-800 block mb-1">今日重点：</span><div class="pl-2">${data.highlights}</div></div>
+                </div>
+            `;
+
+            // Map Drawing
+            layerGroup.clearLayers();
+            if (data.route.length > 1) {
+                const polyline = L.polyline(data.route, { color: '#059669', weight: 5 }).addTo(layerGroup);
+                map.fitBounds(polyline.getBounds(), { padding: [30, 30] });
+            } else {
+                map.setView(data.route[0], data.zoom);
+            }
+            data.route.forEach((coord, i) => {
+                L.circleMarker(coord, { radius: 6, fillColor: i === 0 ? '#10b981' : (i === data.route.length - 1 ? '#ef4444' : '#059669'), color: '#fff', fillOpacity: 1 }).addTo(layerGroup);
+            });
+        }
+
+        function renderDesktopList() {
+            const list = document.getElementById('desktop-list');
+            itinerary.forEach((item, index) => {
+                const el = document.createElement('div');
+                el.className = `desktop-item p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition`;
+                el.innerHTML = `<div class="flex justify-between text-xs text-gray-500 mb-1"><span>Day ${item.day}</span><span>${item.date}</span></div><div class="font-medium text-gray-800 text-sm">${item.title}</div>`;
+                el.onclick = () => loadDay(index);
+                list.appendChild(el);
+            });
+        }
+
+        init();
+    </script>
+</body>
+</html>
